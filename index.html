@@ -319,7 +319,7 @@ function tocarActualizar() {
 }
 
 function contar(tab) {
-  if (tab === 'novedades') return S.pedidos.filter(function (p) { return p.estado === 'Novedad' || (S.info.rol === 'asesora' && p.aprobacion === 'Rechazado' && esMia(p)); }).length;
+  if (tab === 'novedades') return S.pedidos.filter(function (p) { return p.estado === 'Novedad' || (S.info.rol === 'asesora' && p.estado !== 'Cancelado' && p.aprobacion === 'Rechazado' && esMia(p)); }).length;
   if (tab === 'tablero' && S.info.rol === 'gestor') return S.pedidos.filter(function (p) {
     return p.aprobacion === 'Pendiente' || (esCuenta(p.formaPago) && p.transfVerificada === 'NO');
   }).length;
@@ -428,7 +428,7 @@ function tarjeta(p, actsHtml) {
   }
   if (p.estado === 'Devuelto') h += '<div class="muted">Mercancía en bodega: ' + (p.devRecibida === 'SI' ? '✅ sí' : '⏳ NO') + '</div>';
   if (p.devGestion && (rol === 'gestor' || rol === 'asesora')) h += '<div class="muted">' + (p.devGestion === 'Avisado' ? '💬 Se avisó para recuperar la venta: ' : p.devGestion === 'Recuperado' ? '✅ Venta recuperada: ' : '✖ Cancelación definitiva: ') + esc(p.devGestionInfo) + '</div>';
-  if (p.aprobacion === 'Rechazado') h += '<div class="nov">💳 Pago rechazado: ' + esc((p.aprobacionInfo || '').split(' · ').slice(2).join(' · ')) + '<div class="muted">' + (p.empacado === 'SI' ? 'Ya está empacado: pide a Bodega o a un gestor que le quiten el empacado para poder corregirlo con ✏️ Editar, o cancela el pedido.' : 'Corrige la forma de pago con ✏️ Editar (vuelve a aprobación) o cancela el pedido.') + '</div></div>';
+  if (p.aprobacion === 'Rechazado') h += '<div class="nov">💳 Pago rechazado: ' + esc((p.aprobacionInfo || '').split(' · ').slice(2).join(' · ')) + '<div class="muted">' + (p.estado === 'Cancelado' ? 'El pedido se canceló: no hay nada por corregir.' : p.empacado === 'SI' ? 'Ya está empacado: pide a Bodega o a un gestor que le quiten el empacado para poder corregirlo con ✏️ Editar, o cancela el pedido.' : 'Corrige la forma de pago con ✏️ Editar (vuelve a aprobación) o cancela el pedido.') + '</div></div>';
   else if (p.aprobacion === 'Aprobado' && rol !== 'domiciliario') h += '<div class="muted">💳 Pago aprobado · ' + esc(p.aprobacionInfo) + '</div>';
   if (p.estado === 'Entregado' && p.formaPago === PENDIENTE_PAGO)
     h += '<div class="nov" style="background:#fff7ed;color:#9a3412">⏳ Pendiente de pago: ' + esc(p.pendienteMotivo || '') +
@@ -1191,7 +1191,7 @@ function vTablero() {
     [['entregados','Entregados'],['devueltos','Devueltos'],['futuros','Programados'],['todos','Todos']]
   ];
   var f = {
-    aprobar: function (p) { return p.aprobacion === 'Pendiente' || p.aprobacion === 'Rechazado'; },
+    aprobar: function (p) { return p.aprobacion === 'Pendiente' || (p.aprobacion === 'Rechazado' && p.estado !== 'Cancelado'); },
     transf: function (p) { return esCuenta(p.formaPago) && p.transfVerificada === 'NO'; },
     abiertos: function (p) { return ['Nuevo','Reprogramado','Asignado','Despachado','Novedad'].indexOf(p.estado) >= 0 && p.fecha <= hoy; },
     asignar: function (p) { return ['Nuevo','Reprogramado'].indexOf(p.estado) >= 0 && p.fecha <= hoy; },
@@ -1354,7 +1354,7 @@ function ejecutarAsignarVarios(domi) {
 }
 
 function vNovedades() {
-  var rech = S.pedidos.filter(function (p) { return p.aprobacion === 'Rechazado' && esMia(p); });
+  var rech = S.pedidos.filter(function (p) { return p.estado !== 'Cancelado' && p.aprobacion === 'Rechazado' && esMia(p); });
   $('main').innerHTML = (rech.length ? '<div class="h">💳 Pagos rechazados por el gestor (' + rech.length + ')</div>' + lista(rech) + '<div class="h">⚠️ Novedades de entrega</div>' : '') +
     '<div class="muted" style="margin-bottom:8px">' + (S.info.rol === 'asesora'
       ? 'Llama al cliente desde tu línea y avísale al domiciliario por WhatsApp. El resultado (entregado, devuelto) lo marca el domiciliario; reprogramar o reasignar lo hace el gestor.'
