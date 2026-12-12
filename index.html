@@ -285,6 +285,7 @@ function recargar(silencioso) {
   return api('obtenerPedidos', S.auth).then(function (r) {
     // lo que se está guardando con un toque (empacar/despachar) se deja como está en pantalla
     S.pedidos = r.pedidos.map(function (p) { return S.vuelo[p.id] ? buscar(p.id) || p : p; }); S.info.hoy = r.hoy; S.saldo = r.saldo || 0; S.ajustes = r.ajustes || []; S.erpPend = r.erpPendientes || 0; S.pagosPend = r.pagosPendientes || 0; S.egrPend = r.egresosPendientes || 0; S.credPend = r.creditosPendientes || 0;
+    if (S.qr) S.qr.vieja = true;   // el buscador vuelve a preguntar al repintar
     if (silencioso) refrescar(); else render();   // en segundo plano no se borra lo que se está escribiendo
     return true;
   }).catch(function (e) { if (!silencioso) fail(e); return false; });
@@ -664,7 +665,7 @@ function mContacto(id) {
 
 function buscar(id) {
   function f(p) { return p.id === id; }
-  return S.pedidos.filter(f)[0] || (S.mios || []).filter(f)[0];
+  return S.pedidos.filter(f)[0] || (S.mios || []).filter(f)[0] || ((S.qr && S.qr.lista) || []).filter(f)[0];
 }
 
 // ---------------------------------------------------------------- todo al instante
@@ -751,6 +752,7 @@ function ponerPedido(p) {
   var i = S.pedidos.findIndex(function (x) { return x.id === p.id; });
   if (i >= 0) S.pedidos[i] = p; else S.pedidos.unshift(p);
   if (S.mios) S.mios = S.mios.map(function (x) { return x.id === p.id ? p : x; });
+  if (S.qr) S.qr.lista = S.qr.lista.map(function (x) { return x.id === p.id ? p : x; });
 }
 /** Aplica el cambio en pantalla y deja el pedido "en vuelo". Devuelve false si ya se está guardando o no existe. */
 function prever(id, tipo, datos) {
@@ -1227,8 +1229,43 @@ function vTablero() {
         (arr.length ? porBarrio(arr) : '<div class="empty">No hay pedidos para asignar en este filtro</div>') +
         '<div class="selbar"><button class="btn" onclick="S.sel=null;render()">Cancelar</button>' +
         '<button class="btn p" id="selBtn" onclick="mAsignarVarios()"></button></div><div style="height:80px"></div>'
-      : (S.filtro === 'asignar' ? '<button class="btn big" style="margin-bottom:10px" onclick="iniciarSel()">☑ Asignar varios a la vez</button>' : '') + listaPorDomi(S.filtro === 'futuros' ? ordenarProximos(arr) : FILTROS_RECIENTES.indexOf(S.filtro) >= 0 ? ordenarRecientes(arr) : ordenar(arr)));
+      : (S.filtro === 'asignar' ? '<button class="btn big" style="margin-bottom:10px" onclick="iniciarSel()">☑ Asignar varios a la vez</button>' : '') + listaPorDomi(S.filtro === 'futuros' ? ordenarProximos(arr) : FILTROS_RECIENTES.indexOf(S.filtro) >= 0 ? ordenarRecientes(arr) : ordenar(arr), q ? 'No hay resultados en este filtro' : '') + '<div id="qTodo"></div>');
+  if (!enSel) { window._qVisibles = arr.map(function (p) { return p.id; }); pintarBusqueda(); buscarTodo(); }
   if (enSel) { window._selVisibles = arr.map(function (p) { return p.id; }); actualizarSel(); }
+}
+
+// ---------------------------------------------------------------- buscador de todo DEXTER (2026-12-12)
+/** Pregunta al servidor por pedidos de cualquier fecha. Solo toca #qTodo, así no interrumpe a quien escribe. */
+function buscarTodo() {
+  var q = S.q.trim();
+  if (q.length < 3) { S.qr = null; return; }
+  if (S.qr && S.qr.q === q && !S.qr.vieja) return;
+  var igual = S.qr && S.qr.q === q;
+  var yo = S.qr = { q: q, lista: igual ? S.qr.lista : [], total: igual ? S.qr.total : 0, estado: igual ? S.qr.estado : 'buscando' };
+  pintarBusqueda();
+  api('buscarPedidos', S.auth, q).then(function (r) {
+    if (S.qr !== yo) return;   // ya escribió otra cosa
+    yo.lista = r.pedidos.map(function (p) { return S.vuelo[p.id] ? buscar(p.id) || p : p; });
+    yo.total = r.total; yo.estado = 'listo';
+    pintarBusqueda();
+  }).catch(function (e) {
+    if (S.qr !== yo) return;
+    yo.estado = 'error'; yo.error = msgError(e); pintarBusqueda();
+  });
+}
+/** Resultados que no están ya en la lista de arriba. */
+function pintarBusqueda() {
+  var box = $('qTodo');
+  if (!box) return;
+  var r = S.qr;
+  if (!r || r.q !== S.q.trim()) { box.innerHTML = ''; return; }
+  var h = '<div class="h" style="margin-top:20px">🔎 En todos los pedidos</div>';
+  if (r.estado === 'buscando') { box.innerHTML = h + '<div class="empty">Buscando…</div>'; return; }
+  if (r.estado === 'error') { box.innerHTML = h + '<div class="nov">No se pudo buscar: ' + esc(r.error) + '</div>'; return; }
+  var otros = r.lista.filter(function (p) { return (window._qVisibles || []).indexOf(p.id) < 0; });
+  box.innerHTML = h + (otros.length ? '<div class="cards">' + otros.map(function (p) { return tarjeta(p); }).join('') + '</div>'
+    : '<div class="empty">' + (r.total ? 'No hay más resultados' : 'Ningún pedido coincide') + '</div>') +
+    (r.total > r.lista.length ? '<div class="muted">Se muestran los ' + r.lista.length + ' más recientes de ' + r.total + '. Escribe algo más preciso.</div>' : '');
 }
 
 // ---------------------------------------------------------------- asignación masiva
